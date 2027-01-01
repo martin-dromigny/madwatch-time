@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0E0E10">
+<title>Set MadWatch</title>
+<style>
+  body { margin: 0; min-height: 100svh; display: grid; place-content: center; justify-items: center;
+         gap: 28px; padding: 24px; box-sizing: border-box; text-align: center;
+         background: #0E0E10; color: #F0F0EA; font: 17px/1.45 system-ui, sans-serif; }
+  time { font-size: clamp(48px, 17vw, 88px); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+  button { font: inherit; font-weight: 700; font-size: 19px; padding: 16px 32px; border: 0; border-radius: 12px;
+           background: #E8202A; color: #fff; }
+  button:disabled { background: #3A3C40; color: #C4C4BE; }
+  button:focus-visible { outline: 3px solid #F0F0EA; outline-offset: 3px; }
+  p { margin: 0; min-height: 3em; max-width: 32ch; color: #C4C4BE; }
+</style>
+</head>
+<body>
+<time id="clock"></time>
+<button id="set">Set the watch</button>
+<p id="status" role="status">Switch the watch on, then tap the button and choose MadWatch.</p>
+<script>
+const button = document.getElementById('set');
+const status = document.getElementById('status');
+const clock = document.getElementById('clock');
+
+const showTime = () => { clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); };
+showTime();
+setInterval(showTime, 200);
+
+// Standard Bluetooth "Current Time" value, in the phone's local time
+function encodeTime(t) {
+  const year = t.getFullYear();
+  return new Uint8Array([year & 255, year >> 8, t.getMonth() + 1, t.getDate(),
+    t.getHours(), t.getMinutes(), t.getSeconds(), t.getDay() || 7,
+    Math.floor(t.getMilliseconds() * 256 / 1000), 1]);
+}
+
+async function setWatch() {
+  let device;
+  button.disabled = true;
+  try {
+    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [0x1805] }] });
+    status.textContent = 'Connecting…';
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(0x1805);
+    const currentTime = await service.getCharacteristic(0x2A2B);
+    await currentTime.writeValueWithResponse(encodeTime(new Date()));
+    status.textContent = 'Time sent. The watch updates in about a second.';
+  } catch (error) {
+    status.textContent = error.name === 'NotFoundError'
+      ? 'No watch chosen. If MadWatch is not in the list, restart the watch and try again.'
+      : 'That did not work. Restart the watch and try again. (' + error.message + ')';
+  } finally {
+    if (device && device.gatt.connected) device.gatt.disconnect();
+    button.disabled = false;
+  }
+}
+
+if (!navigator.bluetooth) {
+  button.disabled = true;
+  status.textContent = window.isSecureContext
+    ? 'This browser cannot use Bluetooth. Open this page in Chrome on Android.'
+    : 'Bluetooth needs a secure (https) address. Open this page over https.';
+}
+button.addEventListener('click', setWatch);
+</script>
+</body>
+</html>
